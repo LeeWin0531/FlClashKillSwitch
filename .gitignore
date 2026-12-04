@@ -1,0 +1,12 @@
+# Local runtime state & personal firewall rule backups (never commit!)
+disabled_rules_backup.json
+disabled_rules_backup.failed.json
+config.json
+*.tmp
+
+# Build outputs
+FlClashKillSwitch.exe
+*.pdb
+*.user
+*.suo
+.vs/
