@@ -11,7 +11,7 @@
   - **绿色盾牌**：保护模式开启，且 `FlClashCore` 与 TUN 网卡正常在线
   - **红色感叹盾牌**：保护模式开启，但检测到 FlClash 或 TUN 断开（此时已锁死拦截并弹出气泡提醒）
 - **自动化白名单与旧规则无损托管**：
-  - 开启保护模式时，自动创建白名单放行 `FlClashCore.exe`、`FlClash.exe`、`FlClashHelperService.exe`、TUN 本地 IP、DHCP 及 IPv4 回环。
+  - 开启保护模式时，自动创建白名单放行 `FlClashCore.exe`、`FlClash.exe`、`FlClashHelperService.exe`、TUN 本地 IP、DHCP/DHCPv6、链路本地 ICMPv6 NDP（仅限 SLAAC/网关/邻居发现）及 IPv4 回环。
   - 自动快照备份系统中已启用的非白名单出站 `Allow` 规则（如浏览器、系统组件等自带规则）到 `disabled_rules_backup.json` 后临时禁用，防止通过旧规则绕过默认 `Block`；切回常规模式或卸载时按复合指纹精确还原。
   - 保护模式下支持点击 **「重新应用保护规则」**，并默认开启 **「自动补扫新增放行规则（防更新绕过）」**（每 30 秒后台自动巡检，发现如 Claude 桌面端或微软商店静默更新写入的新出站 `Allow` 规则时，零间隙自动备份并禁用，同时保留还原能力）。
 - **开机静默自启（免 UAC）**：内置右键开关，通过 Windows 计划任务（`HighestAvailable`）实现登录后静默以管理员权限启动。

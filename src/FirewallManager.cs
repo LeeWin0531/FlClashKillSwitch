@@ -210,6 +210,7 @@ namespace FlClashKillSwitch
 
         public const int NET_FW_IP_PROTOCOL_ANY = 256;
         public const int NET_FW_IP_PROTOCOL_UDP = 17;
+        public const int NET_FW_IP_PROTOCOL_ICMPV6 = 58;
 
         public const string GroupName = "FlClash-KillSwitch";
 
@@ -361,6 +362,8 @@ namespace FlClashKillSwitch
                 rules.Add(BuildLocalAddressAllowRule("KS - Allow TUN IPv6", tunV6Clean));
 
             rules.Add(BuildDhcpAllowRule());
+            rules.Add(BuildDhcpV6AllowRule());
+            rules.Add(BuildIcmpV6NdpAllowRule());
             rules.Add(BuildRemoteAddressAllowRule("KS - Allow Loopback IPv4", "127.0.0.0/8"));
             // Note: Windows Firewall COM rejects "::1" in RemoteAddresses (0xD000000D); WFP inherently allows IPv6 loopback.
 
@@ -613,6 +616,28 @@ namespace FlClashKillSwitch
             rule.RemotePorts = "67";
             rule.ApplicationName = @"%SystemRoot%\system32\svchost.exe";
             rule.ServiceName = "Dhcp";
+            return rule;
+        }
+
+        private static dynamic BuildDhcpV6AllowRule()
+        {
+            // Must set Protocol = 17 (UDP) BEFORE LocalPorts / RemotePorts
+            dynamic rule = CreateBaseAllowRule("KS - Allow DHCPv6", NET_FW_IP_PROTOCOL_UDP);
+            rule.LocalPorts = "546";
+            rule.RemotePorts = "547";
+            rule.ApplicationName = @"%SystemRoot%\system32\svchost.exe";
+            rule.ServiceName = "Dhcp";
+            return rule;
+        }
+
+        private static dynamic BuildIcmpV6NdpAllowRule()
+        {
+            // Must set Protocol = 58 (ICMPv6) BEFORE IcmpTypesAndCodes
+            // Restrict to System kernel NDP/SLAAC/MLD control messages on local link/multicast only (no Echo/TCP/UDP)
+            dynamic rule = CreateBaseAllowRule("KS - Allow ICMPv6 NDP", NET_FW_IP_PROTOCOL_ICMPV6);
+            rule.ApplicationName = "System";
+            rule.IcmpTypesAndCodes = "131:*,132:*,133:*,134:*,135:*,136:*,143:*";
+            rule.RemoteAddresses = "LocalSubnet,fe80::/10,ff02::/16";
             return rule;
         }
     }
