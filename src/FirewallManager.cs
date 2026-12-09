@@ -110,10 +110,12 @@ namespace FlClashKillSwitch
         public int DisabledCount { get; set; }
         public int RestoredCount { get; set; }
         public int FailedCount { get; set; }
+        public List<string> SweptRuleNames { get; set; }
         public List<string> Warnings { get; set; }
 
         public OperationSummary()
         {
+            SweptRuleNames = new List<string>();
             Warnings = new List<string>();
         }
     }
@@ -388,6 +390,37 @@ namespace FlClashKillSwitch
             }
 
             // 3. Snapshot all enabled non-whitelist Outbound Allow rules and save merged backup BEFORE disabling
+            CaptureAndDisableNonWhitelistOutboundAllowRules(policy, summary);
+
+            // 4. Switch DefaultOutboundAction to Block on Domain, Private, Public
+            foreach (int p in AllProfiles)
+            {
+                SetProfileInt(policy, "DefaultOutboundAction", p, NET_FW_ACTION_BLOCK);
+            }
+
+            return summary;
+        }
+
+        public static OperationSummary SweepNewOutboundAllowRules()
+        {
+            var summary = new OperationSummary();
+            dynamic policy = CreatePolicy();
+
+            foreach (int p in AllProfiles)
+            {
+                if (!GetProfileBool(policy, "FirewallEnabled", p)
+                    || GetProfileInt(policy, "DefaultOutboundAction", p) != NET_FW_ACTION_BLOCK)
+                {
+                    return summary;
+                }
+            }
+
+            CaptureAndDisableNonWhitelistOutboundAllowRules(policy, summary);
+            return summary;
+        }
+
+        private static void CaptureAndDisableNonWhitelistOutboundAllowRules(dynamic policy, OperationSummary summary)
+        {
             var captured = new List<RuleFingerprint>();
             var toDisable = new List<dynamic>();
 
@@ -406,30 +439,27 @@ namespace FlClashKillSwitch
                 }
             }
 
+            if (toDisable.Count == 0)
+                return;
+
             BackupStore.SaveMerged(captured);
 
             foreach (dynamic rule in toDisable)
             {
+                string rname = (rule.Name as string ?? "(unnamed)").Replace("\r", "").Replace("\t", " ");
                 try
                 {
                     rule.Enabled = false;
                     summary.DisabledCount++;
+                    if (summary.SweptRuleNames.Count < 10)
+                        summary.SweptRuleNames.Add(rname);
                 }
                 catch (Exception ex)
                 {
                     summary.FailedCount++;
-                    string rname = (rule.Name as string ?? "(unnamed)").Replace("\r", "").Replace("\t", " ");
                     summary.Warnings.Add("禁用规则失败 [" + rname + "]: " + ex.Message);
                 }
             }
-
-            // 4. Switch DefaultOutboundAction to Block on Domain, Private, Public
-            foreach (int p in AllProfiles)
-            {
-                SetProfileInt(policy, "DefaultOutboundAction", p, NET_FW_ACTION_BLOCK);
-            }
-
-            return summary;
         }
 
         public static OperationSummary DisableProtection()

@@ -6,7 +6,9 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization.Json;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -215,6 +217,28 @@ namespace FlClashKillSwitch
                 failures++;
             }
 
+            try
+            {
+                string legacyJson = "{ \"TunIPv4\": \"198.18.0.1\", \"PollIntervalMs\": 3000 }";
+                using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(legacyJson)))
+                {
+                    var ser = new DataContractJsonSerializer(typeof(AppConfig));
+                    var legacyCfg = ser.ReadObject(ms) as AppConfig;
+                    if (legacyCfg != null && legacyCfg.AutoSweepEnabled && legacyCfg.AutoSweepIntervalSeconds == 30)
+                        Console.WriteLine("[PASS] AppConfig legacy JSON deserialization defaults (AutoSweepEnabled=True, Interval=30s)");
+                    else
+                    {
+                        Console.WriteLine("[FAIL] AppConfig legacy JSON deserialization defaults mismatch");
+                        failures++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[FAIL] AppConfig legacy JSON deserialization error: " + ex);
+                failures++;
+            }
+
             Console.WriteLine(failures == 0 ? "=== ALL SELF-TESTS PASSED ===" : "=== SELF-TEST FAILED (" + failures + ") ===");
             return failures == 0 ? 0 : 1;
         }
@@ -230,6 +254,7 @@ namespace FlClashKillSwitch
         private ToolStripMenuItem _miToggle;
         private ToolStripMenuItem _miDetails;
         private ToolStripMenuItem _miReapply;
+        private ToolStripMenuItem _miAutoSweep;
         private ToolStripMenuItem _miStartup;
         private ToolStripMenuItem _miUninstall;
         private ToolStripMenuItem _miExit;
@@ -239,6 +264,7 @@ namespace FlClashKillSwitch
         private TrayVisualState? _currentVisualState;
         private bool _lastProtectionEnabled;
         private bool? _lastHealthyWhileProtected;
+        private DateTime _lastAutoSweepUtc = DateTime.MinValue;
 
         public TrayApplicationContext()
         {
@@ -271,6 +297,7 @@ namespace FlClashKillSwitch
             _miToggle = new ToolStripMenuItem("开启保护模式（防漏锁死）", null, (s, e) => ToggleProtectionInteractive());
             _miDetails = new ToolStripMenuItem("状态详情与配置...", null, (s, e) => ShowStatusForm());
             _miReapply = new ToolStripMenuItem("重新应用保护规则", null, (s, e) => ReapplyProtectionInteractive());
+            _miAutoSweep = new ToolStripMenuItem("自动补扫新增放行规则（防更新绕过）", null, (s, e) => ToggleAutoSweepInteractive());
             _miStartup = new ToolStripMenuItem("开机静默自启（免 UAC）", null, (s, e) => ToggleStartupInteractive());
             _miUninstall = new ToolStripMenuItem("卸载并还原系统默认...", null, (s, e) => UninstallInteractive());
             _miExit = new ToolStripMenuItem("退出", null, (s, e) => ExitInteractive());
@@ -280,6 +307,7 @@ namespace FlClashKillSwitch
             menu.Items.Add(_miToggle);
             menu.Items.Add(_miDetails);
             menu.Items.Add(_miReapply);
+            menu.Items.Add(_miAutoSweep);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_miStartup);
             menu.Items.Add(_miUninstall);
@@ -294,6 +322,31 @@ namespace FlClashKillSwitch
             try
             {
                 var fw = FirewallManager.GetStatus();
+                if (fw.ProtectionEnabled
+                    && _config.AutoSweepEnabled
+                    && fw.RemainingNonWhitelistOutboundAllowCount > 0
+                    && (DateTime.UtcNow - _lastAutoSweepUtc).TotalSeconds >= Math.Max(10, _config.AutoSweepIntervalSeconds))
+                {
+                    _lastAutoSweepUtc = DateTime.UtcNow;
+                    var sweep = FirewallManager.SweepNewOutboundAllowRules();
+                    fw = FirewallManager.GetStatus();
+                    if (sweep.DisabledCount > 0)
+                    {
+                        if (_statusForm != null && !_statusForm.IsDisposed)
+                            _statusForm.RefreshView();
+                        if (allowNotifications)
+                        {
+                            string sample = sweep.SweptRuleNames.Count > 0
+                                ? "（" + string.Join("、", sweep.SweptRuleNames.GetRange(0, Math.Min(3, sweep.SweptRuleNames.Count))) + (sweep.SweptRuleNames.Count > 3 ? " 等" : "") + "）"
+                                : "";
+                            _trayIcon.ShowBalloonTip(
+                                4000,
+                                "已自动拦截新增出站规则",
+                                string.Format("自动备份并禁用了 {0} 条新出现的出站 Allow 规则{1}。", sweep.DisabledCount, sample),
+                                ToolTipIcon.Info);
+                        }
+                    }
+                }
                 var health = MonitorService.Check(_config);
                 _lastProtectionEnabled = fw.ProtectionEnabled;
 
@@ -351,6 +404,7 @@ namespace FlClashKillSwitch
                 _miStatusHeader.Text = headerText;
                 _miToggle.Text = fw.ProtectionEnabled ? "切回常规模式（恢复直连）" : "开启保护模式（防漏锁死）";
                 _miReapply.Enabled = fw.ProtectionEnabled;
+                _miAutoSweep.Checked = _config.AutoSweepEnabled;
                 _miStartup.Checked = StartupManager.IsEnabled();
             }
             catch (Exception ex)
@@ -428,6 +482,31 @@ namespace FlClashKillSwitch
             catch (Exception ex)
             {
                 MessageBox.Show("重新应用规则失败：\n" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ToggleAutoSweepInteractive()
+        {
+            try
+            {
+                _config.AutoSweepEnabled = !_config.AutoSweepEnabled;
+                if (_config.AutoSweepEnabled)
+                    _lastAutoSweepUtc = DateTime.MinValue;
+                _config.Save();
+                RefreshUiState(false);
+                if (_statusForm != null && !_statusForm.IsDisposed)
+                    _statusForm.RefreshView();
+                _trayIcon.ShowBalloonTip(
+                    3000,
+                    _config.AutoSweepEnabled ? "已开启自动补扫" : "已暂停自动补扫",
+                    _config.AutoSweepEnabled
+                        ? string.Format("保护模式下将每 {0} 秒自动备份并禁用新增出站 Allow 规则。", Math.Max(10, _config.AutoSweepIntervalSeconds))
+                        : "后续软件更新写入的新放行规则需手动点击“重新应用保护规则”。",
+                    ToolTipIcon.Info);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("切换自动补扫失败：\n" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 

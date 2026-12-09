@@ -230,7 +230,7 @@ namespace FlClashKillSwitch
                 if (fw.ProtectionEnabled)
                 {
                     _lblLeak.Text = fw.RemainingNonWhitelistOutboundAllowCount == 0
-                        ? "0 条（无旧出站 Allow 绕过风险）"
+                        ? (_config.AutoSweepEnabled ? "0 条（已开启自动补扫，防更新绕过）" : "0 条（无旧出站 Allow 绕过风险）")
                         : fw.RemainingNonWhitelistOutboundAllowCount + " 条（建议点击“重新应用保护规则”）";
                     _lblLeak.ForeColor = fw.RemainingNonWhitelistOutboundAllowCount == 0 ? Color.ForestGreen : Color.Firebrick;
                 }

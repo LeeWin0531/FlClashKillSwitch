@@ -31,6 +31,12 @@ namespace FlClashKillSwitch
         [DataMember]
         public int PollIntervalMs { get; set; }
 
+        [DataMember]
+        public bool AutoSweepEnabled { get; set; }
+
+        [DataMember]
+        public int AutoSweepIntervalSeconds { get; set; }
+
         public AppConfig()
         {
             FlClashExe = "";
@@ -39,6 +45,15 @@ namespace FlClashKillSwitch
             TunIPv4 = "198.18.0.1";
             TunIPv6 = "";
             PollIntervalMs = 3000;
+            AutoSweepEnabled = true;
+            AutoSweepIntervalSeconds = 30;
+        }
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            AutoSweepEnabled = true;
+            AutoSweepIntervalSeconds = 30;
         }
 
         public static string ConfigPath
@@ -59,6 +74,7 @@ namespace FlClashKillSwitch
                         if (cfg != null)
                         {
                             if (cfg.PollIntervalMs < 1000) cfg.PollIntervalMs = 3000;
+                            if (cfg.AutoSweepIntervalSeconds < 10) cfg.AutoSweepIntervalSeconds = 30;
                             if (cfg.FlClashExe == null) cfg.FlClashExe = "";
                             if (cfg.FlClashCoreExe == null) cfg.FlClashCoreExe = "";
                             if (cfg.FlClashHelperExe == null) cfg.FlClashHelperExe = "";

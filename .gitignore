@@ -6,6 +6,7 @@ config.json
 
 # Build outputs
 FlClashKillSwitch.exe
+FlClashKillSwitch.old*.exe
 *.pdb
 *.user
 *.suo
